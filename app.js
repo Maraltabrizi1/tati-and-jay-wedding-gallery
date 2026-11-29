@@ -1,5 +1,5 @@
-import {unlockGallery,loadPhotoURL,loadOriginal,submitPrints,getInviteFromURL,forgetInvite} from './api.js?v=2';
-import {downloadZip,splitZipVolumes,canStreamZip} from './zip.js';
+import {unlockGallery,loadPhotoURL,loadOriginal,submitPrints,getInviteFromURL,forgetInvite} from './print-api.js?edition=print202611';
+import {downloadZip,splitZipVolumes,canStreamZip} from './zip.js?edition=print202611';
 
 const $ = id => document.getElementById(id);
 const tags = ['favorite','book','frame'];
@@ -39,7 +39,7 @@ function parseInvite(value){
 }
 function initializeSelection(){
   const first=catalog.photos[0]?.id||'',last=catalog.photos.at(-1)?.id||'';
-  libraryKey='tati-jay.v1.'+first+'.'+last+'.'+catalog.photos.length+'.';
+  libraryKey='tati-jay.v1.'+first+'.'+last+'.'+new Set(catalog.photos.map(p=>p.id.replace(/_alt$/,''))).size+'.';
   for(const s of Object.values(selected))s.clear();
   try{
     for(let i=0;i<localStorage.length;i++){
@@ -169,7 +169,7 @@ function card(p){
   if(p.height>p.width)img.style.objectPosition='50% 35%';
   open.append(img);open.addEventListener('click',()=>openViewer(p));
   vis.append(open,tagButton(p,'favorite','heart-button'));
-  const meta=elt('div','card-meta');meta.append(elt('span','card-name',p.id),tagButton(p,'book','quick-tag'),tagButton(p,'frame','quick-tag'));
+  const meta=elt('div','card-meta');meta.append(elt('span','card-name',p.id.endsWith('_alt')?'IMG_5517 · Alternate crop':p.id),tagButton(p,'book','quick-tag'),tagButton(p,'frame','quick-tag'));
   item.append(vis,meta);return [item,img,p];
 }
 function reconcileSelections(){
@@ -214,7 +214,7 @@ function showImage(src,full=false){
 async function setViewer(index){
   if(index<0||index>=viewerList.length)return;
   clearViewer();const turn=viewerEpoch;viewerIndex=index;const p=viewerList[index];
-  $('viewer-name').textContent=p.id;$('viewer-position').textContent=number(index+1)+' of '+number(viewerList.length);
+  $('viewer-name').textContent=p.id.endsWith('_alt')?'IMG_5517 · Alternate crop':p.id;$('viewer-position').textContent=number(index+1)+' of '+number(viewerList.length);
   $('viewer-img').alt=p.id+' wedding photograph';
   $('prev').disabled=index===0;$('next').disabled=index===viewerList.length-1;
   $('inspect').disabled=false;$('inspect').querySelector('span').textContent='Full resolution';
@@ -263,9 +263,9 @@ $('download-one').addEventListener('click',async()=>{
   status('viewer-status','Preparing original · '+bytes(p.size));
   try{
     const u=await originalFor(p);if(turn!==viewerEpoch)return;
-    const link=elt('a','primary','Save original PNG');link.id='save-ready';link.href=u;link.download=p.name;
+    const link=elt('a','primary',p.name.endsWith('.jpg')?'Save full-resolution JPEG':'Save original PNG');link.id='save-ready';link.href=u;link.download=p.name;
     link.prepend(icon('download'));$('download-one').after(link);$('download-one').hidden=true;link.click();
-    status('viewer-status','If the download hasn’t opened, tap Save original PNG.');
+    status('viewer-status','If the download hasn’t opened, tap the save button.');
   }catch(e){if(turn===viewerEpoch&&e.name!=='AbortError')status('viewer-status','Download failed. Please try again.');}
   finally{if(turn===viewerEpoch)$('download-one').disabled=false;}
 });

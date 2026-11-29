@@ -1,0 +1,169 @@
+import * as base from './api.js?v=2';
+const apiOrigin = 'https://tati-jay-gallery-service.vercel.app';
+const collectionBase = new URL('./',import.meta.url);
+const chunkSize = 2 * 1024 * 1024;
+const encoder = new TextEncoder();
+let unlocked = null;
+let generation = 0;
+let shared = new AbortController();
+
+function base64url(bytes) {
+  return btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+function decodeInvite(value) {
+  if (typeof value !== 'string' || !/^[\w-]{43}$/.test(value)) throw Error('Invalid invitation.');
+  const raw = Uint8Array.from(atob(value.replace(/-/g,'+').replace(/_/g,'/')+'='), c=>c.charCodeAt(0));
+  if(raw.length !== 32 || base64url(raw)!==value) throw Error('Invalid invitation.');
+  return raw;
+}
+function reset() {
+  generation++;
+  unlocked = null;
+  shared.abort();
+  shared = new AbortController();
+}
+function abortError() {return new DOMException('Download canceled.','AbortError');}
+function operation(signal) {
+  const controller=new AbortController(),parents=[shared.signal,signal].filter(Boolean);
+  const abort=()=>controller.abort();
+  for(const p of parents){if(p.aborted){abort();break;}p.addEventListener('abort',abort,{once:true});}
+  return {controller,signal:controller.signal,end(){for(const p of parents)p.removeEventListener('abort',abort);}};
+}
+function ensureLive(signal) {if(signal?.aborted)throw abortError();}
+function current(){if(!unlocked)throw Error('Open the gallery invitation to continue.');return unlocked;}
+export const getInviteFromURL=base.getInviteFromURL;
+export function forgetInvite(){
+  reset();base.forgetInvite();
+}
+async function decrypt(bytes,key) {
+  const buf=bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  if(buf.byteLength<29)throw Error('Incomplete encrypted photo.');
+  return crypto.subtle.decrypt({name:'AES-GCM',iv:buf.subarray(0,12),tagLength:128},key,buf.subarray(12));
+}
+async function readAsset(path,signal) {
+  const url=new URL(path,collectionBase);
+  const response=await fetch(url,{credentials:'omit',referrerPolicy:'no-referrer',signal,redirect:'error',cache: path==='media/album-print-202611.bin'?'no-cache':'default'});
+  if(!response.ok)throw Error('Gallery media is unavailable.');
+  return response.arrayBuffer();
+}
+export async function unlockGallery(value) {
+  reset();const epoch=generation,signal=shared.signal;
+  const raw=decodeInvite(value);
+  const [aesKey,hmacKey]=await Promise.all([
+    crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']),
+    crypto.subtle.importKey('raw',raw,{name:'HMAC',hash:'SHA-256'},false,['sign'])
+  ]);
+  raw.fill(0);
+  const [signature,encrypted,album]=await Promise.all([
+    crypto.subtle.sign('HMAC',hmacKey,encoder.encode('tati-jay-gallery-access-v1')),
+    readAsset('media/album-print-202611.bin',signal),base.unlockGallery(value)
+  ]);
+  const catalog=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await decrypt(encrypted,aesKey)));
+  const records=new Map(),paths=new Set();
+  if(!Array.isArray(catalog.photos)||!catalog.photos.length||!/^media\/p\/[a-f0-9]{32}\.bin$/.test(catalog.hero)) throw Error('Invalid gallery catalog.');
+  paths.add(catalog.hero);
+  for(const p of catalog.photos){
+    const alt=p.id==='IMG_5517_alt', jpg=p.name===(alt?'IMG_5517_alternate-crop':p.id)+'.jpg';
+    if((!/^IMG_\d{4}$/.test(p.id)&&!alt)||records.has(p.id)||(!jpg&&(alt||p.name!==p.id+'.png'))||
+      !Number.isSafeInteger(p.size)||p.size<32||!Number.isSafeInteger(p.width)||!Number.isSafeInteger(p.height)||
+      p.width<1||p.height<1||!/^media\/t\/[a-f0-9]{32}\.bin$/.test(p.thumb)||!/^media\/p\/[a-f0-9]{32}\.bin$/.test(p.preview)||
+      (p.sha256!==undefined&&!/^[a-f0-9]{64}$/.test(p.sha256)))throw Error('Invalid catalog photo.');
+    records.set(p.id,Object.freeze({...p}));paths.add(p.thumb);paths.add(p.preview);
+  }
+  ensureLive(signal);if(epoch!==generation)throw abortError();
+  unlocked={key:aesKey,bearer:base64url(signature),records,paths};
+  const photos=[];
+  for(const photo of album.photos){
+    photos.push(records.get(photo.id)||photo);
+    if(photo.id==='IMG_5517'&&records.has('IMG_5517_alt'))photos.push(records.get('IMG_5517_alt'));
+  }
+  return {...album,hero:catalog.hero,photos};
+}
+export async function loadPhotoURL(path){
+  const access=current(),signal=shared.signal;
+  if(!access.paths.has(path))return base.loadPhotoURL(path);
+  const bytes=await decrypt(await readAsset(path,signal),access.key);
+  ensureLive(signal);
+  const image=new Uint8Array(bytes);
+  if(image.length<4||image[0]!==255||image[1]!==216)throw Error('Invalid photo preview.');
+  return URL.createObjectURL(new Blob([bytes],{type:'image/jpeg'}));
+}
+function delay(ms,signal) {
+  return new Promise((resolve,reject)=>{
+    if(signal.aborted){reject(abortError());return;}
+    const timer=setTimeout(()=>{signal.removeEventListener('abort',abort);resolve();},ms);
+    function abort(){clearTimeout(timer);reject(abortError());}
+    signal.addEventListener('abort',abort,{once:true});
+  });
+}
+async function range(access,record,start,end,size,signal) {
+  const url=new URL('/api/original',apiOrigin);url.search=new URLSearchParams({id:record.id,start:String(start),end:String(end)});
+  if(record.name.endsWith('.jpg')) url.searchParams.set('v',record.sha256);
+  for(let attempt=0;;attempt++){
+    ensureLive(signal);
+    let response;
+    try{
+      response=await fetch(url,{signal,method:'GET',credentials:'omit',redirect:'error',cache:'no-store',
+        headers:{Authorization:'Bearer '+access.bearer},referrerPolicy:'no-referrer'});
+      if(response.status===206){
+        const span=end-start+1;
+        if(response.headers.get('Content-Range')!=='bytes '+start+'-'+end+'/'+size ||
+           Number(response.headers.get('Content-Length'))!==span)throw Error('Incorrect original byte range.');
+        const bytes=new Uint8Array(await response.arrayBuffer());
+        if(bytes.length!==span)throw Error('Incomplete original file.');
+        return bytes;
+      }
+      if(response.body)await response.body.cancel();
+    }catch(e){ensureLive(signal);if(attempt>=2)throw e;}
+    const status=response?.status||0;
+    if(status&&status!==206&&status!==408&&status!==429&&status<500)throw Error('Original photo is unavailable ('+status+').');
+    if(attempt>=2)throw Error(status===429?'Too many requests. Please try again.':'Original photo is temporarily unavailable.');
+    const wait=Number(response?.headers.get('Retry-After'));
+    await delay(Math.max(280*(2**attempt),Math.min(4000,(Number.isFinite(wait)?wait:0)*1000)),signal);
+  }
+}
+function verifyPNG(buffer,photo){
+  const b=new Uint8Array(buffer),v=new DataView(buffer);
+  if(b.length!==photo.size||v.getUint32(0)!==0x89504e47||v.getUint32(4)!==0x0d0a1a0a||
+     v.getUint32(8)!==13||v.getUint32(12)!==0x49484452||v.getUint32(16)!==photo.width||v.getUint32(20)!==photo.height||
+     v.getUint32(b.length-8)!==0x49454e44)throw Error('Full-resolution photo verification failed.');
+}
+function verifyJPEG(buffer,photo){
+  const data=new DataView(buffer);
+  if(buffer.byteLength!==photo.size||data.getUint16(0)!==0xffd8||data.getUint16(buffer.byteLength-2)!==0xffd9)throw Error('Invalid print JPEG.');
+  let i=2;
+  while(i+8<buffer.byteLength&&data.getUint8(i)===255){
+    while(i+1<buffer.byteLength&&data.getUint8(i)===255)i++;
+    const type=data.getUint8(i++);
+    if(type===0xda||type===0xd9||i+2>buffer.byteLength)break;
+    const len=data.getUint16(i);
+    if(len<2||i+len>buffer.byteLength)break;
+    if([0xc0,0xc1,0xc2].includes(type)){
+      if(len>=8&&data.getUint16(i+3)===photo.height&&data.getUint16(i+5)===photo.width)return;
+      break;
+    }
+    i+=len;
+  }
+  throw Error('The downloaded print has unexpected dimensions.');
+}
+export async function loadOriginal(photo,signal){
+  const access=current(),record=access.records.get(photo?.id);
+  if(!record)return base.loadOriginal(photo,signal);
+  const run=operation(signal);
+  try{
+    ensureLive(run.signal);
+    const total=record.size+28,data=new Uint8Array(total);
+    let cursor=0;
+    async function next(){while(cursor<total){const start=cursor;cursor+=chunkSize;const end=Math.min(total,cursor)-1;
+      data.set(await range(access,record,start,end,total,run.signal),start);}}
+    await Promise.all(Array.from({length:Math.min(3,Math.ceil(total/chunkSize))},next));
+    ensureLive(run.signal);const plain=await decrypt(data,access.key);const jpeg=record.name.endsWith('.jpg');
+    if(jpeg)verifyJPEG(plain,record);else verifyPNG(plain,record);
+    if(record.sha256){
+      const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',plain)),x=>x.toString(16).padStart(2,'0')).join('');
+      if(digest!==record.sha256)throw Error('Full-resolution photo checksum mismatch.');
+    }
+    ensureLive(run.signal);return new Blob([plain],{type:jpeg?'image/jpeg':'image/png'});
+  }finally{run.controller.abort();run.end();}
+}
+export const submitPrints=base.submitPrints;

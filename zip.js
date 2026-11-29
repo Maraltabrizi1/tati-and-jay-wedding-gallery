@@ -1,4 +1,4 @@
-// ZIP "store" keeps the original PNG bytes and streams to a chosen desktop file.
+// ZIP "store" keeps the full-resolution image bytes and streams to a chosen desktop file.
 // Mobile browsers can save bounded-size ZIP parts without holding a large album in memory.
 const MOBILE_LIMIT = 100 * 1024 * 1024;
 const U32_MAX = 0xffffffff;
@@ -14,7 +14,7 @@ function validate(photos) {
   if (!Array.isArray(photos) || !photos.length) throw new Error('Choose at least one photograph.');
   const names = new Set();
   for (const photo of photos) {
-    if (!/^IMG_\d+\.png$/i.test(photo.name) || names.has(photo.name) ||
+    if (!/^IMG_\d{4}(?:\.png|(?:_alternate-crop)?\.jpg)$/i.test(photo.name) || names.has(photo.name) ||
         !Number.isSafeInteger(photo.size) || photo.size < 8 || photo.size >= U32_MAX) {
       throw new Error('The selection contains an invalid photograph. Reload the gallery and try again.');
     }
@@ -190,12 +190,13 @@ export async function downloadZip(photos, loadOriginal, onProgress = () => {}, s
       let crc=U32_MAX, received=0;
       await save(localHeader(name,date,time));
       onProgress?.({completed,total:photos.length,loaded,totalBytes,name:photo.name});
+      const signature=photo.name.endsWith('.jpg')?[255,216,255]:PNG_SIGNATURE;
       const original=await loadOriginal(photo,signal);
       for await (const bytes of chunks(original,signal)) {
         checkAbort(signal);
         for (let k=0;k<bytes.length;k++) {
-          if (received+k < 8 && bytes[k]!==PNG_SIGNATURE[received+k]) {
-            throw new Error(photo.name+' did not download as an original PNG.');
+          if (received+k < signature.length && bytes[k]!==signature[received+k]) {
+            throw new Error(photo.name+' did not download in the expected image format.');
           }
           crc=CRC_TABLE[(crc^bytes[k])&255]^(crc>>>8);
         }
