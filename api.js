@@ -1,7 +1,7 @@
 const apiOrigin = 'https://tati-jay-gallery-service.vercel.app';
 const collectionBase = new URL('./',import.meta.url);
-const catalogPath = 'media/album-r4.bin';
-const printRoot = 'https://raw.githubusercontent.com/Maraltabrizi1/tati-and-jay-wedding-gallery/e3c090c7c69f73aec7874487ad1e283ccc08e526/';
+const catalogPath = 'media/album-r5.bin';
+const printRoot = 'https://raw.githubusercontent.com/Maraltabrizi1/tati-and-jay-wedding-gallery/770a07121683c4f6486c28c1a5cd6653017b8d8b/';
 const storageName = 'tati-jay.gallery.invitation.v1';
 const chunkSize = 2 * 1024 * 1024;
 const encoder = new TextEncoder();
@@ -71,7 +71,7 @@ export async function unlockGallery(value) {
   ]);
   const catalog=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await decrypt(encrypted,aesKey)));
   const records=new Map(),paths=new Set();
-  if(!Array.isArray(catalog.photos)||!catalog.photos.length||catalog.hero!=='media/cover-r3.bin') throw Error('Invalid gallery catalog.');
+  if(!Array.isArray(catalog.photos)||!catalog.photos.length||!['media/cover-r3.bin','media/cover-r5.bin'].includes(catalog.hero)) throw Error('Invalid gallery catalog.');
   paths.add(catalog.hero);
   for(const p of catalog.photos){
     if(!/^IMG_\d{4}$/.test(p.id)||records.has(p.id)||p.name!==p.id+'.png'||
@@ -79,6 +79,7 @@ export async function unlockGallery(value) {
       p.width<1||p.height<1||!/^media\/t\/[a-f0-9]{32}\.bin$/.test(p.thumb)||!/^media\/p\/[a-f0-9]{32}\.bin$/.test(p.preview)||
       (p.sha256!==undefined&&!/^[a-f0-9]{64}$/.test(p.sha256)))throw Error('Invalid catalog photo.');
     if(p.full!==undefined&&!/^media\/f\/[0-9a-f]{32}\.bin$/.test(p.full))throw Error('Invalid full-resolution file.');
+    if(p.release && (!/^originals-0[1-4]$/.test(p.release.tag)||!/^[a-f0-9]{32}\.bin$/.test(p.release.asset)||p.full))throw Error('Invalid revised original.');
     const editions={};
     if(p.nativePreview!==undefined){
       if(!/^media\/p\/[a-f0-9]{32}\.bin$/.test(p.nativePreview))throw Error('Invalid native preview.');
@@ -214,6 +215,20 @@ export async function loadEdition(photo,kind,signal){
       if(!response.ok)throw Error('Full-resolution photo is unavailable.');
       data=await response.arrayBuffer();
       if(data.byteLength!==record.size+28)throw Error('Incomplete full-resolution photo.');
+    }else if(kind==='native'&&record.release){
+      const url=new URL(record.release.asset,'https://raw.githubusercontent.com/Maraltabrizi1/tati-and-jay-wedding-gallery/90212b4920b38b5773722616435f051d084d5341/');
+      let lastError;
+      for(let attempt=0;attempt<3;attempt++){
+        ensureLive(run.signal);
+        try{
+          const r=await fetch(url,{signal:run.signal,mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error'});
+          if(!r.ok){await r.body?.cancel();throw Error('Original download unavailable ('+r.status+').');}
+          const body=await r.arrayBuffer();
+          if(body.byteLength!==record.size+28)throw Error('Incomplete encrypted original.');
+          data=body;break;
+        }catch(e){lastError=e;ensureLive(run.signal);if(attempt<2)await delay(300*(2**attempt),run.signal);}
+      }
+      if(!data)throw lastError;
     }else if(kind==='native'){
       const total=record.size+28;
       data=new Uint8Array(total);
