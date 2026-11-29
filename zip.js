@@ -1,9 +1,10 @@
-// ZIP "store" keeps the full-resolution image bytes and streams to a chosen desktop file.
+// ZIP "store" preserves each JPEG or PNG and streams to a chosen desktop file.
 // Mobile browsers can save bounded-size ZIP parts without holding a large album in memory.
 const MOBILE_LIMIT = 100 * 1024 * 1024;
 const U32_MAX = 0xffffffff;
 const textEncoder = new TextEncoder();
 const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
+const JPEG_SIGNATURE = [255, 216, 255];
 const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, byte) => {
   let c = byte;
   for (let i = 0; i < 8; i++) c = c & 1 ? (0xedb88320 ^ (c >>> 1)) : c >>> 1;
@@ -14,7 +15,7 @@ function validate(photos) {
   if (!Array.isArray(photos) || !photos.length) throw new Error('Choose at least one photograph.');
   const names = new Set();
   for (const photo of photos) {
-    if (!/^IMG_\d{4}(?:\.png|(?:_alternate-crop)?\.jpg)$/i.test(photo.name) || names.has(photo.name) ||
+    if (!/^(?:IMG_\d+\.png|(?:\d{3}_)?IMG_\d+(?:_alternate-crop)?\.jpe?g)$/i.test(photo.name) || names.has(photo.name) ||
         !Number.isSafeInteger(photo.size) || photo.size < 8 || photo.size >= U32_MAX) {
       throw new Error('The selection contains an invalid photograph. Reload the gallery and try again.');
     }
@@ -190,8 +191,8 @@ export async function downloadZip(photos, loadOriginal, onProgress = () => {}, s
       let crc=U32_MAX, received=0;
       await save(localHeader(name,date,time));
       onProgress?.({completed,total:photos.length,loaded,totalBytes,name:photo.name});
-      const signature=photo.name.endsWith('.jpg')?[255,216,255]:PNG_SIGNATURE;
       const original=await loadOriginal(photo,signal);
+      const signature=/\.png$/i.test(photo.name)?PNG_SIGNATURE:JPEG_SIGNATURE;
       for await (const bytes of chunks(original,signal)) {
         checkAbort(signal);
         for (let k=0;k<bytes.length;k++) {

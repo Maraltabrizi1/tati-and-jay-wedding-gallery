@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#faf7f1">
   <title>Tati &amp; Jay · Wedding photographs</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='9' fill='%235e2634'/%3E%3Ctext x='24' y='34' font-size='35' text-anchor='middle' font-family='Georgia' fill='%23fff8ed'%3E%26amp;%3C/text%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./styles.css?v=3">
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false"><defs>
@@ -73,9 +73,13 @@
       <button class="viewer-arrow prev" id="prev" aria-label="Previous photograph"><svg><use href="#i-prev"/></svg></button><button class="viewer-arrow next" id="next" aria-label="Next photograph"><svg><use href="#i-next"/></svg></button>
     </div>
     <div class="viewer-controls"><div class="tag-controls"><button class="tag" data-viewtag="favorite"><svg><use href="#i-heart"/></svg>Favorite</button><button class="tag" data-viewtag="book"><svg><use href="#i-book"/></svg>Wedding book</button><button class="tag" data-viewtag="frame"><svg><use href="#i-frame"/></svg>Picture frame</button></div>
-    <div class="file-controls"><button id="inspect" class="secondary"><svg><use href="#i-zoom"/></svg><span>Full resolution</span></button><button id="download-one" class="primary"><svg><use href="#i-download"/></svg>Download</button></div></div>
+    <div class="file-controls">
+      <label class="edition-choice" id="edition-label" hidden><span class="sr-only">Photo version</span><select id="viewer-edition"></select></label>
+      <button id="inspect" class="secondary"><svg><use href="#i-zoom"/></svg><span>Full resolution</span></button><button id="download-one" class="primary"><svg><use href="#i-download"/></svg>Download</button></div></div>
   </div></dialog>
   <dialog class="action-dialog" id="zip-dialog" aria-labelledby="zip-title"><div class="dialog-head"><h2 id="zip-title">Download favorites</h2><button type="button" class="icon-button" id="zip-close" aria-label="Close downloads"><svg><use href="#i-close"/></svg></button></div>
+    <label class="zip-choice" id="zip-edition-label" hidden>Photo versions<select id="zip-edition"><option value="print">Print-ready when available</option><option value="native">Gallery PNGs</option></select></label>
+    <label class="zip-alternate" id="alternate-label" hidden><input type="checkbox" id="zip-alternate"><span id="alternate-caption">Include alternate crop</span></label>
     <p id="zip-description"></p><div id="zip-list"></div><p class="inline-status" id="zip-status" role="status"></p><button type="button" id="zip-cancel" class="secondary" hidden>Cancel download</button>
   </dialog>
   <dialog class="action-dialog" id="prints-dialog" aria-labelledby="prints-title"><div class="dialog-head"><h2 id="prints-title">Your print list</h2><button type="button" class="icon-button" id="prints-close" aria-label="Close print list"><svg><use href="#i-close"/></svg></button></div>
@@ -84,5 +88,5 @@
   </dialog>
   <div class="toast" role="status" id="toast"></div>
   <noscript>Turn on JavaScript to open this private wedding gallery.</noscript>
-  <script type="module" src="./app.js?edition=print202611"></script>
+  <script type="module" src="./app.js?v=3"></script>
 </body></html>

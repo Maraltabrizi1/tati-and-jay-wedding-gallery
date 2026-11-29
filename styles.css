@@ -99,6 +99,12 @@ dialog{border:0;color:var(--ink);padding:0}
 dialog::backdrop{background:#24181cd1}
 .viewer{max-width:none;max-height:none;width:min(100%,1700px);height:100vh;height:100dvh;margin:auto;background:#201d1e;color:#fffaf5}
 .viewer-layout{display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100%}
+.edition-choice select,.zip-choice select{background:var(--paper);border:1px solid var(--line);border-radius:5px;color:var(--ink);font:inherit;font-size:14px;min-height:40px;padding:6px 8px}
+.zip-choice,.zip-alternate{display:flex;align-items:center;gap:9px;margin:14px 0;font-size:14px}
+.zip-choice{justify-content:space-between}
+.zip-alternate input{accent-color:var(--wine);width:18px;height:18px}
+.edition-choice[hidden],.zip-choice[hidden],.zip-alternate[hidden]{display:none}
+@media(max-width:495px){.edition-choice{width:100%}.edition-choice select{width:100%}.zip-choice{flex-wrap:wrap}}
 .viewer-top,.viewer-controls{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px clamp(13px,2.7vw,47px)}
 .viewer-top{border-bottom:1px solid #ffffff25}
 .viewer-top>div{display:flex;align-items:baseline;gap:12px;min-width:0}

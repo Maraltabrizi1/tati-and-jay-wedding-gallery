@@ -1,5 +1,5 @@
-import {unlockGallery,loadPhotoURL,loadOriginal,submitPrints,getInviteFromURL,forgetInvite} from './print-api.js?edition=print202611';
-import {downloadZip,splitZipVolumes,canStreamZip} from './zip.js?edition=print202611';
+import {unlockGallery,loadPhotoURL,loadOriginal,loadEdition,submitPrints,getInviteFromURL,forgetInvite} from './api.js?v=3';
+import {downloadZip,splitZipVolumes,canStreamZip} from './zip.js?v=3';
 
 const $ = id => document.getElementById(id);
 const tags = ['favorite','book','frame'];
@@ -11,6 +11,7 @@ const pageSize = 36;
 let catalog=null, photoMap=new Map(), activePage='gallery', tab='favorite', visible=0, matches=[];
 let libraryKey='', lastReceipt=null, heroURL=null, generation=0, viewerList=[], viewerIndex=0;
 let viewerEpoch=0, previewURL=null, originalURL=null, originalPromise=null, originalAbort=null;
+let viewerEdition='native';
 let zoomed=false, viewingOriginal=false, zipAbort=null, zipResults=[], sendingPrint=false;
 let thumbActive=0, toastTimer=null;
 const thumbState = new Map(), thumbQueue=new Map();
@@ -39,7 +40,7 @@ function parseInvite(value){
 }
 function initializeSelection(){
   const first=catalog.photos[0]?.id||'',last=catalog.photos.at(-1)?.id||'';
-  libraryKey='tati-jay.v1.'+first+'.'+last+'.'+new Set(catalog.photos.map(p=>p.id.replace(/_alt$/,''))).size+'.';
+  libraryKey='tati-jay.v1.'+first+'.'+last+'.'+catalog.photos.length+'.';
   for(const s of Object.values(selected))s.clear();
   try{
     for(let i=0;i<localStorage.length;i++){
@@ -169,7 +170,7 @@ function card(p){
   if(p.height>p.width)img.style.objectPosition='50% 35%';
   open.append(img);open.addEventListener('click',()=>openViewer(p));
   vis.append(open,tagButton(p,'favorite','heart-button'));
-  const meta=elt('div','card-meta');meta.append(elt('span','card-name',p.id.endsWith('_alt')?'IMG_5517 · Alternate crop':p.id),tagButton(p,'book','quick-tag'),tagButton(p,'frame','quick-tag'));
+  const meta=elt('div','card-meta');meta.append(elt('span','card-name',p.id),tagButton(p,'book','quick-tag'),tagButton(p,'frame','quick-tag'));
   item.append(vis,meta);return [item,img,p];
 }
 function reconcileSelections(){
@@ -202,6 +203,28 @@ function appendPage(amount=pageSize){
 $('more').addEventListener('click',()=>appendPage());
 $('empty-action').addEventListener('click',()=>{if($('search').value){$('search').value='';renderCollection();$('search').focus();}else showPage('gallery');});
 
+const editionLabels = {print:'Print-ready JPEG', alternate:'Alternate crop JPEG', native:'Gallery PNG'};
+
+function preferredEdition(photo) {
+  return photo.editions?.print ? 'print' : 'native';
+}
+
+function editionFile(photo, kind) {
+  return kind === 'native' ? photo : photo.editions[kind];
+}
+
+function fetchEdition(photo, kind, signal) {
+  return kind === 'native' ? loadOriginal(photo, signal) : loadEdition(photo, kind, signal);
+}
+
+function showEditionChoices(photo, kind) {
+  const control = $('viewer-edition');
+  const kinds = Object.keys(editionLabels).filter(k => k === 'native' || photo.editions?.[k]);
+  control.replaceChildren(...kinds.map(k => new Option(editionLabels[k], k)));
+  control.value = kind;
+  $('edition-label').hidden = kinds.length <= 1;
+}
+
 function clearViewer(){
   ++viewerEpoch;originalAbort?.abort();originalAbort=null;originalPromise=null;
   $('viewer-img').removeAttribute('src');revoke(previewURL);revoke(originalURL);previewURL=originalURL=null;
@@ -211,10 +234,14 @@ function showImage(src,full=false){
   $('viewer-img').src=src;viewingOriginal=full;
   $('inspect').querySelector('span').textContent=full?'View at 100%':'Full resolution';
 }
-async function setViewer(index){
+async function setViewer(index, requestedEdition){
   if(index<0||index>=viewerList.length)return;
   clearViewer();const turn=viewerEpoch;viewerIndex=index;const p=viewerList[index];
-  $('viewer-name').textContent=p.id.endsWith('_alt')?'IMG_5517 · Alternate crop':p.id;$('viewer-position').textContent=number(index+1)+' of '+number(viewerList.length);
+  viewerEdition = requestedEdition || preferredEdition(p);
+  showEditionChoices(p, viewerEdition);
+  const preview = viewerEdition === 'native' ? (p.nativePreview || p.preview)
+    : editionFile(p, viewerEdition).preview || p.preview;
+  $('viewer-name').textContent=p.id;$('viewer-position').textContent=number(index+1)+' of '+number(viewerList.length);
   $('viewer-img').alt=p.id+' wedding photograph';
   $('prev').disabled=index===0;$('next').disabled=index===viewerList.length-1;
   $('inspect').disabled=false;$('inspect').querySelector('span').textContent='Full resolution';
@@ -222,7 +249,7 @@ async function setViewer(index){
   for(const b of document.querySelectorAll('[data-viewtag]'))markButton(b,b.dataset.viewtag,p.id,false);
   status('viewer-status','Loading photograph…');
   try{
-    const u=await loadPhotoURL(p.preview);if(turn!==viewerEpoch||!$('viewer').open){revoke(u);return;}previewURL=u;
+    const u=await loadPhotoURL(preview);if(turn!==viewerEpoch||!$('viewer').open){revoke(u);return;}previewURL=u;
     if(!viewingOriginal){showImage(u);status('viewer-status','');}
   }catch{if(turn===viewerEpoch&&!viewingOriginal)status('viewer-status','The preview could not load. Try Full resolution.');}
 }
@@ -231,12 +258,13 @@ function openViewer(p){
   if(index<0)return;
   $('viewer').showModal();$('viewer-close').focus();setViewer(index);
 }
+$('viewer-edition').addEventListener('change', event => setViewer(viewerIndex, event.target.value));
 function originalFor(p){
   if(originalURL)return Promise.resolve(originalURL);
   if(originalPromise)return originalPromise;
   const turn=viewerEpoch;originalAbort=new AbortController();
   originalPromise=(async()=>{
-    const file=await loadOriginal(p,originalAbort.signal);
+    const file=await fetchEdition(p,viewerEdition,originalAbort.signal);
     if(turn!==viewerEpoch)throw new DOMException('Picture changed','AbortError');
     if(!(file instanceof Blob)||!file.size)throw new Error('Empty file');
     originalURL=URL.createObjectURL(file);return originalURL;
@@ -251,21 +279,24 @@ $('inspect').addEventListener('click',async()=>{
     if(zoomed){const sc=$('image-scroll');sc.scrollLeft=(sc.scrollWidth-sc.clientWidth)/2;sc.scrollTop=(sc.scrollHeight-sc.clientHeight)/2;}
     return;
   }
-  $('inspect').disabled=true;status('viewer-status','Loading full resolution · '+bytes(p.size));
+  const file=editionFile(p,viewerEdition);
+  $('inspect').disabled=true;status('viewer-status','Loading full resolution · '+bytes(file.size));
   try{
     const url=await originalFor(p);if(turn!==viewerEpoch)return;showImage(url,true);
-    status('viewer-status',number(p.width)+' × '+number(p.height)+' pixels');
+    status('viewer-status',number(file.width)+' × '+number(file.height)+' pixels');
   }catch(e){if(turn===viewerEpoch&&e.name!=='AbortError')status('viewer-status','The full-size image could not load. Please try again.');}
   finally{if(turn===viewerEpoch)$('inspect').disabled=false;}
 });
 $('download-one').addEventListener('click',async()=>{
   const turn=viewerEpoch,p=viewerList[viewerIndex];$('download-one').disabled=true;
-  status('viewer-status','Preparing original · '+bytes(p.size));
+  const file=editionFile(p,viewerEdition);
+  const saveLabel=viewerEdition==='native'?'Save original PNG':'Save print JPEG';
+  status('viewer-status','Preparing download · '+bytes(file.size));
   try{
     const u=await originalFor(p);if(turn!==viewerEpoch)return;
-    const link=elt('a','primary',p.name.endsWith('.jpg')?'Save full-resolution JPEG':'Save original PNG');link.id='save-ready';link.href=u;link.download=p.name;
+    const link=elt('a','primary',saveLabel);link.id='save-ready';link.href=u;link.download=file.name;
     link.prepend(icon('download'));$('download-one').after(link);$('download-one').hidden=true;link.click();
-    status('viewer-status','If the download hasn’t opened, tap the save button.');
+    status('viewer-status','If the download hasn’t opened, tap '+saveLabel+'.');
   }catch(e){if(turn===viewerEpoch&&e.name!=='AbortError')status('viewer-status','Download failed. Please try again.');}
   finally{if(turn===viewerEpoch)$('download-one').disabled=false;}
 });
@@ -277,7 +308,7 @@ $('viewer').addEventListener('close',()=>{
     if(button)button.focus({preventScroll:true});else $('section-title').parentElement.closest('section')?.focus({preventScroll:true});}
 });
 $('viewer').addEventListener('keydown',e=>{
-  if(zoomed||e.altKey||e.ctrlKey||e.metaKey)return;
+  if(zoomed||e.altKey||e.ctrlKey||e.metaKey||e.target.closest('select'))return;
   if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();setViewer(viewerIndex+(e.key==='ArrowLeft'?-1:1));}
 });
 let touch=null;
@@ -291,17 +322,37 @@ function clearZip(){
   zipAbort?.abort();zipAbort=null;
   for(const item of zipResults)item.revoke?.();zipResults=[];$('zip-list').replaceChildren();
 }
-$('zip-open').addEventListener('click',()=>{
+function renderZipOptions(){
   const photos=catalog.photos.filter(p=>selected.favorite.has(p.id));if(!photos.length)return;
   clearZip();status('zip-status','');$('zip-cancel').hidden=true;
-  const volumeList=canStreamZip()?[photos]:splitZipVolumes(photos),total=photos.reduce((s,p)=>s+p.size,0);
-  $('zip-description').textContent=number(photos.length)+' photograph'+(photos.length===1?'':'s')+' · '+bytes(total)+'. '+
+  $('zip-edition-label').hidden=!photos.some(p=>p.editions?.print);
+  const alternates=photos.filter(p=>p.editions?.alternate);
+  $('alternate-label').hidden=alternates.length===0;
+  if(alternates.length) $('alternate-caption').textContent='Include the alternate crop of '+alternates.map(p=>p.id).join(', ');
+  const files=[];
+  const append=(photo,kind)=>{
+    const file=editionFile(photo,kind);
+    files.push({photo,kind,name:file.name,size:file.size});
+  };
+  for(const photo of photos){
+    append(photo,$('zip-edition').value==='native'?'native':preferredEdition(photo));
+    if($('zip-alternate').checked && photo.editions?.alternate)append(photo,'alternate');
+  }
+  const volumeList=canStreamZip()?[files]:splitZipVolumes(files),total=files.reduce((s,p)=>s+p.size,0);
+  $('zip-description').textContent=number(files.length)+' file'+(files.length===1?'':'s')+' · '+bytes(total)+'. '+
     (volumeList.length>1?'Save each ZIP part separately to keep the downloads manageable on this device.':'The ZIP contains your full-resolution files.');
   volumeList.forEach((part,i)=>{
     const b=elt('button','secondary');b.type='button';const label=volumeList.length===1?'Download ZIP':'Download part '+(i+1)+' of '+volumeList.length;
     b.append(elt('span','',label),elt('span','',bytes(part.reduce((s,p)=>s+p.size,0))));
     b.addEventListener('click',()=>savePart(part,i,volumeList.length,b));$('zip-list').append(b);
   });
+}
+$('zip-edition').addEventListener('change', renderZipOptions);
+$('zip-alternate').addEventListener('change', renderZipOptions);
+$('zip-open').addEventListener('click',()=>{
+  $('zip-edition').value='print';
+  $('zip-alternate').checked=false;
+  renderZipOptions();
   $('zip-dialog').showModal();
 });
 async function savePart(photos,i,count,button){
@@ -311,7 +362,7 @@ async function savePart(photos,i,count,button){
   $('zip-cancel').hidden=false;status('zip-status','Preparing full-resolution photographs…');
   try{
     const file=count===1?'Tati-and-Jay-favorites.zip':'Tati-and-Jay-favorites-'+String(i+1).padStart(2,'0')+'-of-'+String(count).padStart(2,'0')+'.zip';
-    const result=await downloadZip(photos,loadOriginal,info=>{
+    const result=await downloadZip(photos,(entry,signal)=>fetchEdition(entry.photo,entry.kind,signal),info=>{
       if(zipAbort===active)status('zip-status','Preparing '+number(info.completed)+' of '+number(info.total)+' · '+bytes(info.loaded)+' / '+bytes(info.totalBytes));
     },active.signal,{filename:file});
     if(zipAbort!==active){result?.revoke?.();return;}
