@@ -1,5 +1,6 @@
 const apiOrigin = 'https://tati-jay-gallery-service.vercel.app';
 const collectionBase = new URL('./',import.meta.url);
+const catalogPath = 'media/album-r2.bin';
 const storageName = 'tati-jay.gallery.invitation.v1';
 const chunkSize = 2 * 1024 * 1024;
 const encoder = new TextEncoder();
@@ -51,7 +52,7 @@ async function decrypt(bytes,key) {
 }
 async function readAsset(path,signal) {
   const url=new URL(path,collectionBase);
-  const response=await fetch(url,{credentials:'omit',referrerPolicy:'no-referrer',signal,redirect:'error',cache: path==='media/album.bin'?'no-cache':'default'});
+  const response=await fetch(url,{credentials:'omit',referrerPolicy:'no-referrer',signal,redirect:'error',cache:path===catalogPath?'no-cache':'default'});
   if(!response.ok)throw Error('Gallery media is unavailable.');
   return response.arrayBuffer();
 }
@@ -65,7 +66,7 @@ export async function unlockGallery(value) {
   raw.fill(0);
   const [signature,encrypted]=await Promise.all([
     crypto.subtle.sign('HMAC',hmacKey,encoder.encode('tati-jay-gallery-access-v1')),
-    readAsset('media/album.bin',signal)
+    readAsset(catalogPath,signal)
   ]);
   const catalog=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await decrypt(encrypted,aesKey)));
   const records=new Map(),paths=new Set();
@@ -99,8 +100,12 @@ function delay(ms,signal) {
     signal.addEventListener('abort',abort,{once:true});
   });
 }
-async function range(access,id,start,end,size,signal) {
-  const url=new URL('/api/original',apiOrigin);url.search=new URLSearchParams({id,start:String(start),end:String(end)});
+async function range(access,photo,start,end,size,signal) {
+  const url=new URL('/api/original',apiOrigin);
+  url.searchParams.set('id',photo.id);
+  url.searchParams.set('start',String(start));
+  url.searchParams.set('end',String(end));
+  if(photo.sha256)url.searchParams.set('v',photo.sha256);
   for(let attempt=0;;attempt++){
     ensureLive(signal);
     let response;
@@ -139,7 +144,7 @@ export async function loadOriginal(photo,signal){
     const total=record.size+28,data=new Uint8Array(total);
     let cursor=0;
     async function next(){while(cursor<total){const start=cursor;cursor+=chunkSize;const end=Math.min(total,cursor)-1;
-      data.set(await range(access,record.id,start,end,total,run.signal),start);}}
+      data.set(await range(access,record,start,end,total,run.signal),start);}}
     await Promise.all(Array.from({length:Math.min(3,Math.ceil(total/chunkSize))},next));
     ensureLive(run.signal);const plain=await decrypt(data,access.key);verifyPNG(plain,record);
     if(record.sha256){
