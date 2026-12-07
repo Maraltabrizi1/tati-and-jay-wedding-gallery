@@ -1,4 +1,4 @@
-import {unlockGallery,loadPhotoURL,loadOriginal,loadEdition,submitPrints,getInviteFromURL,forgetInvite} from './api.js?v=9';
+import {unlockGallery,loadPhotoURL,loadOriginal,loadEdition,submitPrints,getInviteFromURL,forgetInvite} from './api.js?v=10';
 import {downloadZip,splitZipVolumes,canStreamZip} from './zip.js?v=3';
 
 const $ = id => document.getElementById(id);
@@ -40,7 +40,7 @@ function parseInvite(value){
 }
 function initializeSelection(){
   const first=catalog.photos[0]?.id||'',last=catalog.photos.at(-1)?.id||'';
-  libraryKey='tati-jay.v1.'+first+'.'+last+'.'+catalog.photos.length+'.';
+  libraryKey=catalog.selectionKey || 'tati-jay.v1.'+first+'.'+last+'.'+catalog.photos.length+'.';
   for(const s of Object.values(selected))s.clear();
   try{
     for(let i=0;i<localStorage.length;i++){
