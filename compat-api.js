@@ -1,6 +1,6 @@
 const apiOrigin = 'https://tati-jay-gallery-service.vercel.app';
 const collectionBase = new URL('./',import.meta.url);
-const catalogPath = 'media/album-earlier-r25.bin';
+const catalogPath = 'media/album-earlier-r26.bin';
 const storageName = 'tati-jay.gallery.invitation.v1';
 const chunkSize = 2 * 1024 * 1024;
 const encoder = new TextEncoder();
