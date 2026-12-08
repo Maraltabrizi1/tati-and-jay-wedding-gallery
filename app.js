@@ -1,4 +1,4 @@
-import {unlockGallery,loadPhotoURL,loadOriginal,loadEdition,submitPrints,getInviteFromURL,forgetInvite} from './api.js?v=44';
+import {unlockGallery,loadPhotoURL,loadOriginal,loadEdition,submitPrints,getInviteFromURL,forgetInvite} from './api.js?v=45';
 import {downloadZip,splitZipVolumes,canStreamZip} from './zip.js?v=3';
 
 const $ = id => document.getElementById(id);
@@ -102,7 +102,7 @@ async function unlock(key){
     if(!album||!Array.isArray(album.photos)||!album.photos.length)throw new Error('Unavailable gallery');
     catalog=album;photoMap=new Map(catalog.photos.map(p=>[p.id,p]));
     $('invite-key').value='';initializeSelection();$('gate').hidden=true;$('album').hidden=false;$('main-nav').hidden=false;$('lock').hidden=false;
-    status('gate-message','');showPage('gallery',false);
+    status('gate-message','');showPage('gallery',false);resumeGalleryView();
     if(catalog.hero||catalog.photos[0].preview){
       try{const u=await loadPhotoURL(catalog.hero||catalog.photos[0].preview);if(epoch!==generation){revoke(u);return;}heroURL=u;$('hero-photo').src=u;}
       catch{/* Gallery navigation remains available when the cover fails. */}
@@ -422,3 +422,83 @@ $('print-form').addEventListener('submit',async e=>{
 });
 const invite=getInviteFromURL();
 if(invite)unlock(invite);
+
+// Refresh an unlocked gallery when its published client revision changes.
+const galleryModule = new URL(import.meta.url);
+const galleryRevision = Number(galleryModule.searchParams.get('v'));
+const revisitKey = 'tati-jay.revisit.' + galleryModule.pathname;
+let lastRevisionCheck = 0, pendingRevision = 0, checkingRevision = false;
+function resumeGalleryView() {
+  try {
+    const url = new URL(location.href);
+    if (!url.searchParams.has('gallery-update') || Number(url.searchParams.get('gallery-update')) > galleryRevision) return;
+    url.searchParams.delete('gallery-update');
+    url.searchParams.delete('gallery-update-at');
+    history.replaceState(history.state, '', url);
+    const stored = sessionStorage.getItem(revisitKey);
+    sessionStorage.removeItem(revisitKey);
+    if (!stored) return;
+    const view = JSON.parse(stored);
+    if (view.revision > galleryRevision) return;
+    if (tags.includes(view.tab)) tab = view.tab;
+    showPage(view.page === 'selections' ? 'selections' : 'gallery', false);
+    $('search').value = view.search || '';
+    renderCollection();
+    const photo = photoMap.get(view.photo);
+    if (photo && matches.some(item => item.id === photo.id)) {
+      openViewer(photo);
+      const choices = $('viewer-edition');
+      if (choices && view.edition && Array.from(choices.options).some(option => option.value === view.edition) && choices.value !== view.edition) {
+        choices.value = view.edition;
+        choices.dispatchEvent(new Event('change'));
+      }
+    } else if (view.scroll) {
+      window.scrollTo(0, view.scroll);
+    }
+  } catch { /* Saved gallery selections are restored independently. */ }
+}
+function applyGalleryRevision() {
+  if (!catalog || !pendingRevision || document.visibilityState !== 'visible') return;
+  if (document.querySelector('dialog[open]:not(#viewer)') || $('download-one')?.disabled || $('print-note')?.value.trim()) return;
+  try {
+    if (!sessionStorage.getItem('tati-jay.gallery.invitation.v1')) return;
+    const info = {revision:pendingRevision, page:activePage, tab, search:$('search').value, scroll:window.scrollY,
+      photo:$('viewer').open ? viewerList[viewerIndex]?.id : '', edition:$('viewer-edition')?.value || ''};
+    sessionStorage.setItem(revisitKey, JSON.stringify(info));
+    const url = new URL(location.href);
+    url.searchParams.set('gallery-update', String(pendingRevision));
+    url.searchParams.set('gallery-update-at', String(Date.now()));
+    pendingRevision = 0;
+    location.replace(url);
+  } catch { /* Guests may disallow tab storage or navigation. */ }
+}
+async function checkGalleryRevision() {
+  if (!catalog || document.visibilityState !== 'visible' || !galleryRevision || checkingRevision) return;
+  if (pendingRevision) { applyGalleryRevision(); return; }
+  if (Date.now() - lastRevisionCheck < 5000) return;
+  lastRevisionCheck = Date.now();
+  checkingRevision = true;
+  try {
+    const url = new URL(location.pathname, location.origin);
+    url.searchParams.set('gallery-check', String(Math.floor(Date.now() / 15000)));
+    const response = await fetch(url, {cache:'no-store', credentials:'omit', referrerPolicy:'no-referrer'});
+    if (!response.ok) return;
+    const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+    for (const script of page.querySelectorAll('script[type="module"][src]')) {
+      const latest = new URL(script.getAttribute('src'), url);
+      const revision = Number(latest.searchParams.get('v'));
+      if (latest.origin === location.origin && latest.pathname === galleryModule.pathname && Number.isSafeInteger(revision) && revision > galleryRevision) {
+        pendingRevision = revision;
+        applyGalleryRevision();
+        break;
+      }
+    }
+  } catch { /* An offline gallery remains usable. */ }
+  finally { checkingRevision = false; }
+}
+window.addEventListener('focus', checkGalleryRevision);
+window.addEventListener('pageshow', checkGalleryRevision);
+document.addEventListener('visibilitychange', checkGalleryRevision);
+document.addEventListener('close', applyGalleryRevision, true);
+window.setInterval(checkGalleryRevision, 90000);
+
