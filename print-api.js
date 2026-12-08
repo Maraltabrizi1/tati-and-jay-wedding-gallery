@@ -1,4 +1,4 @@
-import * as base from './compat-api.js?v=45';
+import * as base from './compat-api.js?v=46';
 const apiOrigin = 'https://tati-jay-gallery-service.vercel.app';
 const collectionBase = new URL('./',import.meta.url);
 const chunkSize = 2 * 1024 * 1024;
@@ -42,7 +42,7 @@ async function decrypt(bytes,key) {
 }
 async function readAsset(path,signal) {
   const url=new URL(path,collectionBase);
-  const response=await fetch(url,{credentials:'omit',referrerPolicy:'no-referrer',signal,redirect:'error',cache: path==='media/album-print-r43.bin'?'no-cache':'default'});
+  const response=await fetch(url,{credentials:'omit',referrerPolicy:'no-referrer',signal,redirect:'error',cache: path==='media/album-print-r46.bin'?'no-cache':'default'});
   if(!response.ok)throw Error('Gallery media is unavailable.');
   return response.arrayBuffer();
 }
@@ -56,7 +56,7 @@ export async function unlockGallery(value) {
   raw.fill(0);
   const [signature,encrypted,album]=await Promise.all([
     crypto.subtle.sign('HMAC',hmacKey,encoder.encode('tati-jay-gallery-access-v1')),
-    readAsset('media/album-print-r43.bin',signal),base.unlockGallery(value)
+    readAsset('media/album-print-r46.bin',signal),base.unlockGallery(value)
   ]);
   const catalog=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await decrypt(encrypted,aesKey)));
   const records=new Map(),paths=new Set();
