@@ -1,4 +1,4 @@
-import * as base from './compat-api.js?v=43';
+import * as base from './compat-api.js?v=44';
 const apiOrigin = 'https://tati-jay-gallery-service.vercel.app';
 const collectionBase = new URL('./',import.meta.url);
 const chunkSize = 2 * 1024 * 1024;
