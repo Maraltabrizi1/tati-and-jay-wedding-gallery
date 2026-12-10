@@ -138,7 +138,7 @@ export async function unlockGallery(value) {
   ]);
   const catalog=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await decrypt(encrypted,aesKey)));
   const records=new Map(),paths=new Set();
-  if(!Array.isArray(catalog.photos)||!catalog.photos.length||!['media/cover-r3.bin','media/cover-r5.bin','media/cover-r6.bin','media/cover-r7.bin','media/cover-r8.bin','media/cover-r9.bin','media/cover-r11.bin','media/cover-r12.bin','media/cover-r14.bin','media/cover-r15.bin','media/cover-r18.bin','media/cover-r19.bin','media/cover-r23.bin','media/cover-r24.bin','media/cover-r25.bin','media/cover-r26.bin'].includes(catalog.hero)) throw Error('Invalid gallery catalog.');
+  if(!Array.isArray(catalog.photos)||!catalog.photos.length||!['media/cover-r3.bin','media/cover-r5.bin','media/cover-r6.bin','media/cover-r7.bin','media/cover-r8.bin','media/cover-r9.bin','media/cover-r11.bin','media/cover-r12.bin','media/cover-r14.bin','media/cover-r15.bin','media/cover-r18.bin','media/cover-r19.bin','media/cover-r23.bin','media/cover-r24.bin','media/cover-r25.bin','media/cover-r26.bin','media/cover-r54.bin'].includes(catalog.hero)) throw Error('Invalid gallery catalog.');
   paths.add(catalog.hero);
   for(const p of catalog.photos){
     if(!/^IMG_\d{4}$/.test(p.id)||records.has(p.id)||p.name!==p.id+'.png'||
