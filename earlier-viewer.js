@@ -1,4 +1,4 @@
-import {unlockGallery,loadPhotoURL,loadOriginal,submitPrints,getInviteFromURL,forgetInvite} from './print-api.js?v=52';
+import {unlockGallery,loadPhotoURL,loadOriginal,submitPrints,getInviteFromURL,forgetInvite} from './print-api.js?v=54';
 import {downloadZip,splitZipVolumes,canStreamZip} from './earlier-zip.js?edition=print202611';
 
 const $ = id => document.getElementById(id);
