@@ -1,6 +1,6 @@
 const apiOrigin = 'https://tati-jay-gallery-service.vercel.app';
 const collectionBase = new URL('./',import.meta.url);
-const catalogPath = 'media/album-earlier-r81.bin';
+const catalogPath = 'media/album-earlier-r83.bin';
 const storageName = 'tati-jay.gallery.invitation.v1';
 const chunkSize = 2 * 1024 * 1024;
 const encoder = new TextEncoder();
@@ -70,7 +70,7 @@ export async function unlockGallery(value) {
   ]);
   const catalog=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await decrypt(encrypted,aesKey)));
   const records=new Map(),paths=new Set();
-  if(!Array.isArray(catalog.photos)||!catalog.photos.length||catalog.hero!=='media/cover.bin') throw Error('Invalid gallery catalog.');
+  if(!Array.isArray(catalog.photos)||!catalog.photos.length||!['media/cover.bin','media/cover-r83.bin'].includes(catalog.hero)) throw Error('Invalid gallery catalog.');
   paths.add(catalog.hero);
   for(const p of catalog.photos){
     if(!/^IMG_\d{4}$/.test(p.id)||records.has(p.id)||p.name!==p.id+'.png'||
