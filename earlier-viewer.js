@@ -1,4 +1,4 @@
-import {unlockGallery,loadPhotoURL,loadOriginal,submitPrints,getInviteFromURL,forgetInvite} from './print-api.js?v=83';
+import {unlockGallery,loadPhotoURL,loadOriginal,submitPrints,getInviteFromURL,forgetInvite} from './print-api.js?v=84';
 import {downloadZip,splitZipVolumes,canStreamZip} from './earlier-zip.js?edition=print202611';
 
 const $ = id => document.getElementById(id);
@@ -167,6 +167,7 @@ function card(p){
   const vis=elt('div','card-visual'),open=elt('button','photo-open');open.type='button';open.setAttribute('aria-label','Open '+p.id);
   const img=elt('img');img.alt='';img.decoding='async';
   if(p.height>p.width)img.style.objectPosition='50% 35%';
+  if(p.id==='IMG_4410' && p.height>p.width)img.style.objectFit='contain';
   open.append(img);open.addEventListener('click',()=>openViewer(p));
   vis.append(open,tagButton(p,'favorite','heart-button'));
   const meta=elt('div','card-meta');meta.append(elt('span','card-name',p.id.endsWith('_alt')?'IMG_5517 · Alternate crop':p.id),tagButton(p,'book','quick-tag'),tagButton(p,'frame','quick-tag'));
