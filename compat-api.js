@@ -1,6 +1,6 @@
 const apiOrigin = 'https://tati-jay-gallery-service.vercel.app';
 const collectionBase = new URL('./',import.meta.url);
-const catalogPath = 'media/album-earlier-r91.bin';
+const catalogPath = 'media/album-earlier-r93.bin';
 const storageName = 'tati-jay.gallery.invitation.v1';
 const chunkSize = 2 * 1024 * 1024;
 const encoder = new TextEncoder();
@@ -135,17 +135,35 @@ function verifyPNG(buffer,photo){
      v.getUint32(8)!==13||v.getUint32(12)!==0x49484452||v.getUint32(16)!==photo.width||v.getUint32(20)!==photo.height||
      v.getUint32(b.length-8)!==0x49454e44)throw Error('Full-resolution photo verification failed.');
 }
+const retainedEarlierFiles = new Set(["0092aee767f6b7438ba1b0374bedcfd5.bin","5bbcfc0a23a64c4b15e8281a9c1bb8b9.bin","63bb3c64180fa0547be51af3a7d5b857.bin","698cb9e694a5864a2e4c6fb59ed3583f.bin","81369fec9a2a021b0617a125f9c3ced3.bin","8bbb24e5c230ead779d58a798026f348.bin","90d69174ea122cf23e87be9550df2fe3.bin","ac224dd2c6dedfb0d6c5fd7bcf577e88.bin","bae2985773a1832bbed9249d1e9ca151.bin","cc9a17cae4dcec8e3713dc15b1257964.bin","cddc117becdb7cf72d9f7ff775b116f0.bin","d5e19296c72919f6e3a4b38d8dad2884.bin","dcdd518e14fe2c1151ec9dd10fee9f92.bin","e1111661b026d7e14a8a08bf54cebe28.bin","e7ba895b9d0f676d8db75dd474c0c7ea.bin","ead999f39ac4979d008ef8b167770ad7.bin"]);
+const retainedEarlierRoots = ["https://raw.githubusercontent.com/Maraltabrizi1/tati-and-jay-wedding-gallery/74c7bc03ee1641f630fcfddf69252eec14fda59c/","https://raw.githubusercontent.com/Maraltabrizi1/tati-and-jay-wedding-gallery/08ec6f4e2147aedd7feb2c136364ae6d81a2d90d/","https://raw.githubusercontent.com/Maraltabrizi1/tati-and-jay-wedding-gallery/81620786fe62437e199a462d8f257c68cb4a97f1/","https://raw.githubusercontent.com/Maraltabrizi1/tati-and-jay-wedding-gallery/ccf6fdd5974b15fe51a7ec2e9ff3d5a4d8ce6c0a/"];
+async function revisedEarlierBytes(record, signal) {
+  const file=record.preview.split('/').pop();
+  if (!retainedEarlierFiles.has(file)) return null;
+  const bucket=parseInt(file[0],16)%4;
+  const response=await fetch(new URL(file,retainedEarlierRoots[bucket]),{
+    signal,method:'GET',mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error'
+  });
+  if (!response.ok) throw Error('Full-resolution photo is unavailable.');
+  const bytes=new Uint8Array(await response.arrayBuffer());
+  if (bytes.byteLength!==record.size+28) throw Error('Incomplete full-resolution photo.');
+  return bytes;
+}
 export async function loadOriginal(photo,signal){
   const access=current(),record=access.records.get(photo?.id);
   if(!record)throw Error('Unknown original photo.');
   const run=operation(signal);
   try{
     ensureLive(run.signal);
-    const total=record.size+28,data=new Uint8Array(total);
+    let data=await revisedEarlierBytes(record,run.signal);
+    if (!data){
+    const total=record.size+28;
+    data=new Uint8Array(total);
     let cursor=0;
     async function next(){while(cursor<total){const start=cursor;cursor+=chunkSize;const end=Math.min(total,cursor)-1;
       data.set(await range(access,record,start,end,total,run.signal),start);}}
     await Promise.all(Array.from({length:Math.min(3,Math.ceil(total/chunkSize))},next));
+    }
     ensureLive(run.signal);const plain=await decrypt(data,access.key);verifyPNG(plain,record);
     if(record.sha256){
       const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',plain)),x=>x.toString(16).padStart(2,'0')).join('');
