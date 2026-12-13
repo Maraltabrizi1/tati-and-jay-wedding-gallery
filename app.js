@@ -103,6 +103,8 @@ async function unlock(key){
     catalog=album;photoMap=new Map(catalog.photos.map(p=>[p.id,p]));
     $('invite-key').value='';initializeSelection();$('gate').hidden=true;$('album').hidden=false;$('main-nav').hidden=false;$('lock').hidden=false;
     status('gate-message','');showPage('gallery',false);resumeGalleryView();
+    if (new URL(location.href).searchParams.has('photo')) openLinkedPhoto();
+    void checkGalleryRevision();
     if(catalog.hero||catalog.photos[0].preview){
       try{const u=await loadPhotoURL(catalog.hero||catalog.photos[0].preview);if(epoch!==generation){revoke(u);return;}heroURL=u;$('hero-photo').src=u;}
       catch{/* Gallery navigation remains available when the cover fails. */}
@@ -237,7 +239,7 @@ function showImage(src,full=false){
 }
 async function setViewer(index, requestedEdition){
   if(index<0||index>=viewerList.length)return;
-  clearViewer();const turn=viewerEpoch;viewerIndex=index;const p=viewerList[index];
+  clearViewer();const turn=viewerEpoch;viewerIndex=index;const p=viewerList[index];setPhotoLocation(p.id);
   viewerEdition = requestedEdition || preferredEdition(p);
   showEditionChoices(p, viewerEdition);
   const preview = viewerEdition === 'native' ? (p.nativePreview || p.preview)
@@ -254,6 +256,36 @@ async function setViewer(index, requestedEdition){
     if(!viewingOriginal){showImage(u);status('viewer-status','');}
   }catch{if(turn===viewerEpoch&&!viewingOriginal)status('viewer-status','The preview could not load. Try Full resolution.');}
 }
+function setPhotoLocation(id) {
+  const url = new URL(location.href);
+  if ((url.searchParams.get('photo') || '') === id) return;
+  if (id) url.searchParams.set('photo', id);
+  else url.searchParams.delete('photo');
+  history.replaceState(history.state, '', url);
+}
+function openLinkedPhoto() {
+  if (!catalog) return;
+  const requested = new URL(location.href).searchParams.get('photo');
+  if (!requested) {
+    if ($('viewer').open) $('viewer').close();
+    return;
+  }
+  const parsed = /^(?:IMG_)?(\d{4})(_alt)?$/i.exec(requested.trim());
+  const id = parsed ? 'IMG_' + parsed[1] + (parsed[2] ? '_alt' : '') : requested;
+  const photo = photoMap.get(id);
+  if (!photo) {
+    if ($('viewer').open) $('viewer').close();
+    toast('This photograph is unavailable in this gallery.');
+    return;
+  }
+  if ($('viewer').open && viewerList[viewerIndex]?.id === id) return;
+  if (!matches.some(item => item.id === id)) showPage('gallery', false);
+  viewerList = matches.slice();
+  if (!$('viewer').open) { $('viewer').showModal(); $('viewer-close').focus(); }
+  setViewer(viewerList.findIndex(item => item.id === id));
+}
+window.addEventListener('popstate', openLinkedPhoto);
+
 function openViewer(p){
   viewerList=matches.slice();const index=viewerList.findIndex(v=>v.id===p.id);
   if(index<0)return;
@@ -304,7 +336,8 @@ $('download-one').addEventListener('click',async()=>{
 $('prev').addEventListener('click',()=>setViewer(viewerIndex-1));$('next').addEventListener('click',()=>setViewer(viewerIndex+1));
 $('viewer-close').addEventListener('click',()=>$('viewer').close());
 $('viewer').addEventListener('close',()=>{
-  const id=viewerList[viewerIndex]?.id;clearViewer();viewerList=[];
+  if ($('viewer').open) return;
+  const id=viewerList[viewerIndex]?.id;clearViewer();viewerList=[];setPhotoLocation('');
   if(activePage==='selections'&&catalog){reconcileSelections();const button=id&&document.getElementById('card-'+id)?.querySelector('.photo-open');
     if(button)button.focus({preventScroll:true});else $('section-title').parentElement.closest('section')?.focus({preventScroll:true});}
 });
@@ -441,6 +474,8 @@ function resumeGalleryView() {
     if (!stored) return;
     const view = JSON.parse(stored);
     if (view.revision > galleryRevision) return;
+    if (view.note) $('print-note').value = view.note;
+    if (url.searchParams.has('photo') && url.searchParams.get('photo') !== view.photo) return;
     if (tags.includes(view.tab)) tab = view.tab;
     showPage(view.page === 'selections' ? 'selections' : 'gallery', false);
     $('search').value = view.search || '';
@@ -460,10 +495,10 @@ function resumeGalleryView() {
 }
 function applyGalleryRevision() {
   if (!catalog || !pendingRevision || document.visibilityState !== 'visible') return;
-  if (document.querySelector('dialog[open]:not(#viewer)') || $('download-one')?.disabled || $('print-note')?.value.trim()) return;
+  if (document.querySelector('dialog[open]:not(#viewer)') || ($('viewer').open && ($('download-one')?.disabled || $('inspect')?.disabled))) return;
   try {
     if (!sessionStorage.getItem('tati-jay.gallery.invitation.v1')) return;
-    const info = {revision:pendingRevision, page:activePage, tab, search:$('search').value, scroll:window.scrollY,
+    const info = {revision:pendingRevision, page:activePage, tab, note:$('print-note').value, search:$('search').value, scroll:window.scrollY,
       photo:$('viewer').open ? viewerList[viewerIndex]?.id : '', edition:$('viewer-edition')?.value || ''};
     sessionStorage.setItem(revisitKey, JSON.stringify(info));
     const url = new URL(location.href);
@@ -501,5 +536,5 @@ window.addEventListener('focus', checkGalleryRevision);
 window.addEventListener('pageshow', checkGalleryRevision);
 document.addEventListener('visibilitychange', checkGalleryRevision);
 document.addEventListener('close', applyGalleryRevision, true);
-window.setInterval(checkGalleryRevision, 90000);
+window.setInterval(checkGalleryRevision, 30000);
 
