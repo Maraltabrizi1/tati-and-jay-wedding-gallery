@@ -15,7 +15,7 @@ function validate(photos) {
   if (!Array.isArray(photos) || !photos.length) throw new Error('Choose at least one photograph.');
   const names = new Set();
   for (const photo of photos) {
-    if (!/^(?:IMG_\d+\.png|(?:\d{3}_)?IMG_\d+(?:_alternate-crop)?\.jpe?g)$/i.test(photo.name) || names.has(photo.name) ||
+    if (!/^(?:IMG_\d+(?:_alternate-crop)?\.png|(?:\d{3}_)?IMG_\d+(?:_alternate-crop)?\.jpe?g)$/i.test(photo.name) || names.has(photo.name) ||
         !Number.isSafeInteger(photo.size) || photo.size < 8 || photo.size >= U32_MAX) {
       throw new Error('The selection contains an invalid photograph. Reload the gallery and try again.');
     }

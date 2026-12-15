@@ -1,5 +1,5 @@
-import {unlockGallery,loadPhotoURL,loadOriginal,loadEdition,submitPrints,getInviteFromURL,forgetInvite} from './api.js?v=132';
-import {downloadZip,splitZipVolumes,canStreamZip} from './zip.js?v=3';
+import {unlockGallery,loadPhotoURL,loadOriginal,loadEdition,submitPrints,getInviteFromURL,forgetInvite} from './api.js?v=135';
+import {downloadZip,splitZipVolumes,canStreamZip} from './zip.js?v=135';
 
 const $ = id => document.getElementById(id);
 const tags = ['favorite','book','frame'];
@@ -209,7 +209,7 @@ $('empty-action').addEventListener('click',()=>{if($('search').value){$('search'
 const editionLabels = {print:'Print-ready JPEG', alternate:'Alternate crop JPEG', native:'Gallery PNG'};
 
 function preferredEdition(photo) {
-  return photo.editions?.print ? 'print' : 'native';
+  return 'native';
 }
 
 function editionFile(photo, kind) {
@@ -223,7 +223,7 @@ function fetchEdition(photo, kind, signal) {
 function showEditionChoices(photo, kind) {
   const control = $('viewer-edition');
   const kinds = Object.keys(editionLabels).filter(k => k === 'native' || photo.editions?.[k]);
-  control.replaceChildren(...kinds.map(k => new Option(editionLabels[k], k)));
+  control.replaceChildren(...kinds.map(k => new Option(editionFile(photo,k).label || editionLabels[k], k)));
   control.value = kind;
   $('edition-label').hidden = kinds.length <= 1;
 }
@@ -323,7 +323,7 @@ $('inspect').addEventListener('click',async()=>{
 $('download-one').addEventListener('click',async()=>{
   const turn=viewerEpoch,p=viewerList[viewerIndex];$('download-one').disabled=true;
   const file=editionFile(p,viewerEdition);
-  const saveLabel=viewerEdition==='native'?'Save original PNG':'Save print JPEG';
+  const saveLabel=file.name.endsWith('.png')?'Save PNG':'Save JPEG';
   status('viewer-status','Preparing download · '+bytes(file.size));
   try{
     const u=await originalFor(p);if(turn!==viewerEpoch)return;
@@ -362,14 +362,14 @@ function renderZipOptions(){
   $('zip-edition-label').hidden=!photos.some(p=>p.editions?.print);
   const alternates=photos.filter(p=>p.editions?.alternate);
   $('alternate-label').hidden=alternates.length===0;
-  if(alternates.length) $('alternate-caption').textContent='Include the alternate crop of '+alternates.map(p=>p.id).join(', ');
+  if(alternates.length) $('alternate-caption').textContent='Include alternate versions of '+alternates.map(p=>p.id).join(', ');
   const files=[];
   const append=(photo,kind)=>{
     const file=editionFile(photo,kind);
     files.push({photo,kind,name:file.name,size:file.size});
   };
   for(const photo of photos){
-    append(photo,$('zip-edition').value==='native'?'native':preferredEdition(photo));
+    append(photo,$('zip-edition').value==='native'?'native':photo.editions?.print?'print':'native');
     if($('zip-alternate').checked && photo.editions?.alternate)append(photo,'alternate');
   }
   const volumeList=canStreamZip()?[files]:splitZipVolumes(files),total=files.reduce((s,p)=>s+p.size,0);
@@ -384,7 +384,7 @@ function renderZipOptions(){
 $('zip-edition').addEventListener('change', renderZipOptions);
 $('zip-alternate').addEventListener('change', renderZipOptions);
 $('zip-open').addEventListener('click',()=>{
-  $('zip-edition').value='print';
+  $('zip-edition').value='native';
   $('zip-alternate').checked=false;
   renderZipOptions();
   $('zip-dialog').showModal();
