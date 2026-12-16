@@ -1,4 +1,4 @@
-import {unlockGallery,loadPhotoURL,loadOriginal,loadEdition,submitPrints,getInviteFromURL,forgetInvite} from './api.js?v=135';
+import {unlockGallery,loadPhotoURL,loadOriginal,loadEdition,submitPrints,getInviteFromURL,forgetInvite} from './api.js?v=136';
 import {downloadZip,splitZipVolumes,canStreamZip} from './zip.js?v=135';
 
 const $ = id => document.getElementById(id);
