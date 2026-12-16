@@ -1,4 +1,4 @@
-import {unlockGallery,loadPhotoURL,loadOriginal,loadEdition,submitPrints,getInviteFromURL,forgetInvite} from './api.js?v=137';
+import {unlockGallery,loadPhotoURL,loadOriginal,loadEdition,submitPrints,getInviteFromURL,forgetInvite} from './api.js?v=138';
 import {downloadZip,splitZipVolumes,canStreamZip} from './zip.js?v=135';
 
 const $ = id => document.getElementById(id);
@@ -29,15 +29,7 @@ function toast(text){clearTimeout(toastTimer);$('toast').textContent=text;toastT
 function revoke(url){if(url&&url.startsWith('blob:'))URL.revokeObjectURL(url);}
 function focusCollection(){const section=$('collection');section.focus({preventScroll:true});section.scrollIntoView({behavior:'auto',block:'start'});}
 function safeMessage(err,fallback){return /quota|rate limit|too many requests/i.test(String(err?.message))?'There have been several requests. Please try again in a moment.':fallback;}
-function parseInvite(value){
-  const v=value.trim();if(!v)return '';
-  let frag=v;
-  if(/^https?:\/\//i.test(v)){try{frag=new URL(v).hash.slice(1);}catch{return '';}}
-  else if(v.startsWith('#'))frag=v.slice(1);
-  if(!frag)return '';
-  if(frag.includes('=')){const p=new URLSearchParams(frag);for(const k of ['key','k','invite','gallery'])if(p.has(k))return p.get(k)||'';}
-  return frag;
-}
+function parseInvite(value){return value.trim();}
 function initializeSelection(){
   const first=catalog.photos[0]?.id||'',last=catalog.photos.at(-1)?.id||'';
   libraryKey=catalog.selectionKey || 'tati-jay.v1.'+first+'.'+last+'.'+catalog.photos.length+'.';
@@ -95,7 +87,7 @@ function showPage(page,scroll=true){
   syncCounts();renderCollection();if(scroll)focusCollection();
 }
 async function unlock(key){
-  if(!key){status('gate-message','Enter the gallery key or the full invitation link.','error');return;}
+  if(!key){status('gate-message','Enter the gallery password.','error');return;}
   const epoch=++generation;$('unlock').disabled=true;status('gate-message','Opening your gallery…');
   try{
     const album=await unlockGallery(key);if(epoch!==generation)return;
@@ -109,7 +101,7 @@ async function unlock(key){
       try{const u=await loadPhotoURL(catalog.hero||catalog.photos[0].preview);if(epoch!==generation){revoke(u);return;}heroURL=u;$('hero-photo').src=u;}
       catch{/* Gallery navigation remains available when the cover fails. */}
     }
-  }catch{if(epoch===generation){status('gate-message','The gallery could not be opened. Check your invitation and connection, then try again.','error');$('invite-key').focus();}}
+  }catch{if(epoch===generation){status('gate-message','The gallery could not be opened. Check your password and connection, then try again.','error');$('invite-key').focus();}}
   finally{if(epoch===generation)$('unlock').disabled=false;}
 }
 $('unlock-form').addEventListener('submit',e=>{e.preventDefault();const key=parseInvite($('invite-key').value);$('invite-key').value='';unlock(key);});
@@ -497,7 +489,7 @@ function applyGalleryRevision() {
   if (!catalog || !pendingRevision || document.visibilityState !== 'visible') return;
   if (document.querySelector('dialog[open]:not(#viewer)') || ($('viewer').open && ($('download-one')?.disabled || $('inspect')?.disabled))) return;
   try {
-    if (!sessionStorage.getItem('tati-jay.gallery.invitation.v1')) return;
+    if (!sessionStorage.getItem('tati-jay.gallery.session.r138')) return;
     const info = {revision:pendingRevision, page:activePage, tab, note:$('print-note').value, search:$('search').value, scroll:window.scrollY,
       photo:$('viewer').open ? viewerList[viewerIndex]?.id : '', edition:$('viewer-edition')?.value || ''};
     sessionStorage.setItem(revisitKey, JSON.stringify(info));

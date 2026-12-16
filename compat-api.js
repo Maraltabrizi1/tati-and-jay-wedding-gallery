@@ -1,7 +1,7 @@
 const apiOrigin = 'https://tati-jay-gallery-service.vercel.app';
 const collectionBase = new URL('./',import.meta.url);
-const catalogPath = 'media/album-earlier-r137.bin';
-const storageName = 'tati-jay.gallery.invitation.v1';
+const catalogPath = 'media/album-earlier-r138.bin';
+const storageName = 'tati-jay.gallery.session.r138';
 const chunkSize = 2 * 1024 * 1024;
 const encoder = new TextEncoder();
 let unlocked = null;
@@ -11,12 +11,7 @@ let shared = new AbortController();
 function base64url(bytes) {
   return btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 }
-function decodeInvite(value) {
-  if (typeof value !== 'string' || !/^[\w-]{43}$/.test(value)) throw Error('Invalid invitation.');
-  const raw = Uint8Array.from(atob(value.replace(/-/g,'+').replace(/_/g,'/')+'='), c=>c.charCodeAt(0));
-  if(raw.length !== 32 || base64url(raw)!==value) throw Error('Invalid invitation.');
-  return raw;
-}
+import {openKeys} from './access-r138.js';
 function reset() {
   generation++;
   unlocked = null;
@@ -32,16 +27,9 @@ function operation(signal) {
 }
 function ensureLive(signal) {if(signal?.aborted)throw abortError();}
 function current(){if(!unlocked)throw Error('Open the gallery invitation to continue.');return unlocked;}
-function storedKey() {try{return sessionStorage.getItem(storageName)||'';}catch{return '';}}
+function storedKey(){try{sessionStorage.removeItem('tati-jay.gallery.invitation.v1');const session=sessionStorage.getItem(storageName);return session?{session}:'';}catch{return '';}}
 function clearFragment() {if(location.hash)history.replaceState(history.state,'',location.pathname+location.search);}
-export function getInviteFromURL() {
-  const frag=location.hash.slice(1);
-  if(!frag)return storedKey();
-  if(!frag.includes('=')){clearFragment();return frag;}
-  const p=new URLSearchParams(frag);
-  for(const name of ['key','k','invite','gallery'])if(p.has(name)){const value=p.get(name)||'';clearFragment();return value;}
-  return storedKey();
-}
+export function getInviteFromURL(){clearFragment();return storedKey();}
 export function forgetInvite(){
   reset();try{sessionStorage.removeItem(storageName);}catch{}clearFragment();
 }
@@ -58,7 +46,7 @@ async function readAsset(path,signal) {
 }
 export async function unlockGallery(value) {
   reset();const epoch=generation,signal=shared.signal;
-  const raw=decodeInvite(value);
+  const {raw,albumKey,session}=await openKeys(value);
   const [aesKey,hmacKey]=await Promise.all([
     crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']),
     crypto.subtle.importKey('raw',raw,{name:'HMAC',hash:'SHA-256'},false,['sign'])
@@ -68,7 +56,7 @@ export async function unlockGallery(value) {
     crypto.subtle.sign('HMAC',hmacKey,encoder.encode('tati-jay-gallery-access-v1')),
     readAsset(catalogPath,signal)
   ]);
-  const catalog=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await decrypt(encrypted,aesKey)));
+  const catalog=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await decrypt(encrypted,albumKey)));
   const records=new Map(),paths=new Set();
   if(!Array.isArray(catalog.photos)||!catalog.photos.length||!['media/cover.bin','media/cover-r83.bin'].includes(catalog.hero)) throw Error('Invalid gallery catalog.');
   paths.add(catalog.hero);
@@ -81,7 +69,7 @@ export async function unlockGallery(value) {
   }
   ensureLive(signal);if(epoch!==generation)throw abortError();
   unlocked={key:aesKey,bearer:base64url(signature),records,paths};
-  try{sessionStorage.setItem(storageName,value);}catch{}clearFragment();return catalog;
+  try{sessionStorage.setItem(storageName,session);}catch{}clearFragment();return catalog;
 }
 export async function loadPhotoURL(path){
   const access=current(),signal=shared.signal;

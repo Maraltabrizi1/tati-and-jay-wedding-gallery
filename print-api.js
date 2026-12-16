@@ -1,4 +1,4 @@
-import * as base from './compat-api.js?v=137';
+import * as base from './compat-api.js?v=138';
 const apiOrigin = 'https://tati-jay-gallery-service.vercel.app';
 const collectionBase = new URL('./',import.meta.url);
 const chunkSize = 2 * 1024 * 1024;
@@ -10,12 +10,7 @@ let shared = new AbortController();
 function base64url(bytes) {
   return btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 }
-function decodeInvite(value) {
-  if (typeof value !== 'string' || !/^[\w-]{43}$/.test(value)) throw Error('Invalid invitation.');
-  const raw = Uint8Array.from(atob(value.replace(/-/g,'+').replace(/_/g,'/')+'='), c=>c.charCodeAt(0));
-  if(raw.length !== 32 || base64url(raw)!==value) throw Error('Invalid invitation.');
-  return raw;
-}
+import {openKeys} from './access-r138.js';
 function reset() {
   generation++;
   unlocked = null;
@@ -48,7 +43,7 @@ async function readAsset(path,signal) {
 }
 export async function unlockGallery(value) {
   reset();const epoch=generation,signal=shared.signal;
-  const raw=decodeInvite(value);
+  const {raw,albumKey,session}=await openKeys(value);
   const [aesKey,hmacKey]=await Promise.all([
     crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']),
     crypto.subtle.importKey('raw',raw,{name:'HMAC',hash:'SHA-256'},false,['sign'])
@@ -58,7 +53,7 @@ export async function unlockGallery(value) {
     crypto.subtle.sign('HMAC',hmacKey,encoder.encode('tati-jay-gallery-access-v1')),
     readAsset('media/album-print-r93.bin',signal),base.unlockGallery(value)
   ]);
-  const catalog=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await decrypt(encrypted,aesKey)));
+  const catalog=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await decrypt(encrypted,albumKey)));
   const records=new Map(),paths=new Set();
   if(!Array.isArray(catalog.photos)||!catalog.photos.length||(catalog.hero!=='media/cover-r83.bin'&&!/^media\/p\/[a-f0-9]{32}\.bin$/.test(catalog.hero))) throw Error('Invalid gallery catalog.');
   paths.add(catalog.hero);
