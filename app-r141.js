@@ -1,5 +1,5 @@
 import {unlockGallery,loadPhotoURL,loadOriginal,loadEdition,submitPrints,getInviteFromURL,forgetInvite} from './api-r141.js?v=141';
-import {downloadZip,splitZipVolumes,canStreamZip} from './zip.js?v=135';
+import {downloadZip,splitZipVolumes,canStreamZip} from './zip-r142.js?v=142';
 
 const $ = id => document.getElementById(id);
 const tags = ['favorite','book','frame'];
@@ -50,7 +50,7 @@ function syncCounts(){
 }
 function markButton(button,tag,id,withName=true){
   const on=selected[tag].has(id);button.setAttribute('aria-pressed',String(on));
-  const label=words[tag]+(withName?' · '+id:'');button.setAttribute('aria-label',label);button.title=label;
+  const label=words[tag]+(withName?' · '+pickedName(id):'');button.setAttribute('aria-label',label);button.title=label;
 }
 function reflect(id){
   const card=document.getElementById('card-'+id);
@@ -86,13 +86,36 @@ function showPage(page,scroll=true){
   if(page==='selections'&&selected[tab].size===0){tab=tags.find(t=>selected[t].size)||'favorite';}
   syncCounts();renderCollection();if(scroll)focusCollection();
 }
+function galleryItems(p){
+  const alt=p.editions?.alternate;
+  if(!alt?.name.endsWith('_with-headband.png'))return [p];
+  const {alternate,...others}=p.editions;
+  return [{...p,editions:others,pair:p.id,caption:'Without headband'},
+          {...alt,id:p.id+'_alt',pair:p.id,source:p,caption:alt.label,editions:{}}];
+}
+const displayName=p=>p.caption?p.pair+' · '+p.caption:p.id;
+const pickedName=id=>photoMap.has(id)?displayName(photoMap.get(id)):id;
+function printRequest(data){
+  const notes=[];
+  const translate=tag=>{
+    const base=new Set();
+    for(const id of data[tag]){
+      const p=photoMap.get(id);
+      base.add(p.pair||id);
+      if(p.caption)notes.push(words[tag]+' · '+displayName(p)+' ('+p.name+')');
+    }
+    return [...base];
+  };
+  const book=translate('book'),frame=translate('frame');
+  return {...data,book,frame,note:[...notes,data.note].filter(Boolean).join('\n')};
+}
 async function unlock(key){
   if(!key){status('gate-message','Enter the gallery password.','error');return;}
   const epoch=++generation;$('unlock').disabled=true;status('gate-message','Opening your gallery…');
   try{
     const album=await unlockGallery(key);if(epoch!==generation)return;
     if(!album||!Array.isArray(album.photos)||!album.photos.length)throw new Error('Unavailable gallery');
-    catalog=album;photoMap=new Map(catalog.photos.map(p=>[p.id,p]));
+    catalog={...album,photos:album.photos.flatMap(galleryItems)};photoMap=new Map(catalog.photos.map(p=>[p.id,p]));
     $('invite-key').value='';initializeSelection();$('gate').hidden=true;$('album').hidden=false;$('main-nav').hidden=false;$('lock').hidden=false;
     status('gate-message','');showPage('gallery',false);resumeGalleryView();
     if (new URL(location.href).searchParams.has('photo')) openLinkedPhoto();
@@ -159,25 +182,31 @@ function tagButton(photo,tag,cls){
 }
 function card(p){
   const item=elt('article','card');item.id='card-'+p.id;
-  const vis=elt('div','card-visual'),open=elt('button','photo-open');open.type='button';open.setAttribute('aria-label','Open '+p.id);
+  const vis=elt('div','card-visual'),open=elt('button','photo-open');open.type='button';open.setAttribute('aria-label','Open '+displayName(p));
   const img=elt('img');img.alt='';img.decoding='async';
   if(p.height>p.width)img.style.objectPosition='50% 35%';
   if(p.id==='IMG_4410' && p.height>p.width)img.style.objectFit='contain';
   open.append(img);open.addEventListener('click',()=>openViewer(p));
   vis.append(open,tagButton(p,'favorite','heart-button'));
-  const meta=elt('div','card-meta');meta.append(elt('span','card-name',p.id),tagButton(p,'book','quick-tag'),tagButton(p,'frame','quick-tag'));
-  item.append(vis,meta);return [item,img,p];
+  const meta=elt('div','card-meta');meta.append(elt('span','card-name',p.pair||p.id),tagButton(p,'book','quick-tag'),tagButton(p,'frame','quick-tag'));
+  item.append(vis,meta);
+  if(p.caption){
+    const line=elt('div','edition-caption',p.caption);
+    line.style.cssText='font-size:13px;line-height:1.4;font-weight:600;color:var(--wine);margin-top:1px';
+    item.append(line);
+  }
+  return [item,img,p];
 }
 function reconcileSelections(){
   const query=$('search').value.trim().toLowerCase();
-  const eligible=catalog.photos.filter(p=>selected[tab].has(p.id)&&(!query||(p.name+' '+p.id).toLowerCase().includes(query)));
+  const eligible=catalog.photos.filter(p=>selected[tab].has(p.id)&&(!query||(p.name+' '+p.id+' '+displayName(p)).toLowerCase().includes(query)));
   if(eligible.length!==matches.length||eligible.some((p,i)=>p.id!==matches[i].id))renderCollection(true);
 }
 function renderCollection(preserve=false){
   const wanted=preserve?Math.max(visible,pageSize):pageSize;
   if(!catalog)return;
   const query=$('search').value.trim().toLowerCase();
-  matches=catalog.photos.filter(p=>(activePage==='gallery'||selected[tab].has(p.id))&&(!query||(p.name+' '+p.id).toLowerCase().includes(query)));
+  matches=catalog.photos.filter(p=>(activePage==='gallery'||selected[tab].has(p.id))&&(!query||(p.name+' '+p.id+' '+displayName(p)).toLowerCase().includes(query)));
   $('count-line').textContent=number(activePage==='gallery'?catalog.photos.length:selected[tab].size)+' photograph'+((activePage==='gallery'?catalog.photos.length:selected[tab].size)===1?'':'s');
   clearGrid();visible=0;$('empty').hidden=matches.length>0;
   if(!matches.length){
@@ -209,6 +238,7 @@ function editionFile(photo, kind) {
 }
 
 function fetchEdition(photo, kind, signal) {
+  if(photo.source)return loadEdition(photo.source,'alternate',signal);
   return kind === 'native' ? loadOriginal(photo, signal) : loadEdition(photo, kind, signal);
 }
 
@@ -236,8 +266,8 @@ async function setViewer(index, requestedEdition){
   showEditionChoices(p, viewerEdition);
   const preview = viewerEdition === 'native' ? (p.nativePreview || p.preview)
     : editionFile(p, viewerEdition).preview || p.preview;
-  $('viewer-name').textContent=p.id;$('viewer-position').textContent=number(index+1)+' of '+number(viewerList.length);
-  $('viewer-img').alt=p.id+' wedding photograph';
+  $('viewer-name').textContent=displayName(p);$('viewer-position').textContent=number(index+1)+' of '+number(viewerList.length);
+  $('viewer-img').alt=displayName(p)+' wedding photograph';
   $('prev').disabled=index===0;$('next').disabled=index===viewerList.length-1;
   $('inspect').disabled=false;$('inspect').querySelector('span').textContent='Full resolution';
   $('download-one').disabled=false;$('download-one').hidden=false;
@@ -412,7 +442,7 @@ function printSelection(){
 function renderPrintDetails(){
   const p=printSelection();$('print-details').replaceChildren();
   for(const tag of ['book','frame']){
-    const details=elt('details');details.append(elt('summary','',words[tag]+' · '+number(p[tag].length)),elt('p','',p[tag].length?p[tag].join(', '):'No photographs selected.'));$('print-details').append(details);
+    const details=elt('details');details.append(elt('summary','',words[tag]+' · '+number(p[tag].length)),elt('p','',p[tag].length?p[tag].map(pickedName).join(', '):'No photographs selected.'));$('print-details').append(details);
   }
   $('print-submit').disabled=p.book.length+p.frame.length===0||sendingPrint;
 }
@@ -441,7 +471,7 @@ $('print-form').addEventListener('submit',async e=>{
   lastReceipt={signature:sig,id:requestId,sent:false};local.set(libraryKey+'request',JSON.stringify(lastReceipt));
   sendingPrint=true;$('print-submit').disabled=true;$('print-note').disabled=true;$('prints-close').disabled=true;status('print-status','Sending your print list…');
   try{
-    const response=await submitPrints({...data,requestId});lastReceipt={signature:sig,id:requestId,sent:true,receipt:String(response?.receipt||'')};
+    const response=await submitPrints(printRequest({...data,requestId}));lastReceipt={signature:sig,id:requestId,sent:true,receipt:String(response?.receipt||'')};
     local.set(libraryKey+'request',JSON.stringify(lastReceipt));showPrintReceipt(lastReceipt.receipt);
   }catch(err){status('print-status',safeMessage(err,'We couldn’t confirm delivery. Your selections are saved. Please try again.'),'error');$('print-submit').disabled=false;}
   finally{sendingPrint=false;$('print-note').disabled=false;$('prints-close').disabled=false;}
@@ -472,7 +502,7 @@ function resumeGalleryView() {
     showPage(view.page === 'selections' ? 'selections' : 'gallery', false);
     $('search').value = view.search || '';
     renderCollection();
-    const photo = photoMap.get(view.photo);
+    const photo = (view.edition==='alternate' && photoMap.get(view.photo+'_alt')) || photoMap.get(view.photo);
     if (photo && matches.some(item => item.id === photo.id)) {
       openViewer(photo);
       const choices = $('viewer-edition');
